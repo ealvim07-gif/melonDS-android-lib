@@ -993,6 +993,13 @@ void SPU::Mix(u32 spucycles)
         ((DSi&)NDS).I2S.SampleClock(output);
     }
 
+    // Channel stepping, capture DMA, microphone and I2S have already run.
+    if (DiscardHostOutput)
+    {
+        NDS.ScheduleEvent(Event_SPU, true, MixInterval, 0, MixInterval >> 1);
+        return;
+    }
+
     // The original DS and DS lite degrade the output from 16 to 10 bit before output
     if (Degrade10Bit)
     {
@@ -1018,6 +1025,7 @@ void SPU::Mix(u32 spucycles)
 
 void SPU::BufferAudio()
 {
+    if (DiscardHostOutput) return;
     blip_end_frame(BlipLeft, BlipTimer);
     blip_end_frame(BlipRight, BlipTimer);
     BlipTimer = 0;

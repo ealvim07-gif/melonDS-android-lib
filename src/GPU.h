@@ -581,6 +581,9 @@ public:
     u8* VRAMPtr_BBG[0x8] {};
     u8* VRAMPtr_BOBJ[0x8] {};
 
+    // Presentation policy, reset by the frontend at every frame boundary.
+    // Never serialized: display capture and all LCD events still run.
+    bool OmitDisplay = false;
     int FrontBuffer = 0;
     std::unique_ptr<u32[]> Framebuffer[2][2] {};
 

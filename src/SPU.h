@@ -245,6 +245,8 @@ public:
     void SetApplyBias(bool enable);
 
     void Mix(u32 spucycles);
+    // Fixed for the lifetime of a silent frontend instance.
+    bool DiscardHostOutput = false;
     void BufferAudio();
 
     void TrimOutput();

@@ -531,6 +531,7 @@ void ARMJIT::SetFastMemory(bool enabled) noexcept
 
 void ARMJIT::CompileBlock(ARM* cpu) noexcept
 {
+    ++NDS.JitCompiles;
     bool thumb = cpu->CPSR & 0x20;
 
     u32 blockAddr = cpu->R[15] - (thumb ? 2 : 4);
@@ -936,6 +937,7 @@ void ARMJIT::CompileBlock(ARM* cpu) noexcept
 
 void ARMJIT::InvalidateByAddr(u32 localAddr) noexcept
 {
+    ++NDS.JitInvalidations;
     JIT_DEBUGPRINT("invalidating by addr %x\n", localAddr);
 
     AddressRange* region = CodeMemRegions[localAddr >> 27];

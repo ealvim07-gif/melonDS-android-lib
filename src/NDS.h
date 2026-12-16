@@ -402,6 +402,12 @@ public: // TODO: Encapsulate the rest of these members
 
     std::unique_ptr<GBACart::CartCommon> EjectGBACart() { return GBACartSlot.EjectCart(); }
 
+    // Optional wall-time sample on the emulation thread. No timers on normal frames.
+    struct FrameProbe {
+        u64 arm9{}, arm7{}, dma{}, timers{}, geometry{}, events{}, lcd{}, spu{}, wifi{}, raster{};
+    };
+    FrameProbe* Probe = nullptr;
+    u64 JitCompiles = 0, JitInvalidations = 0;
     u32 RunFrame();
 
     bool IsRunning() const noexcept { return Running; }

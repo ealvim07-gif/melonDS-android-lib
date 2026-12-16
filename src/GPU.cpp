@@ -16,6 +16,7 @@
     with melonDS. If not, see http://www.gnu.org/licenses/.
 */
 
+#include <chrono>
 #include <string.h>
 #include "NDS.h"
 #include "GPU.h"
@@ -901,7 +902,14 @@ void GPU::StartHBlank(u32 line) noexcept
     }
     else if (VCount == 215)
     {
-        GPU3D.VCount215(*this);
+        if (!NDS.Probe) GPU3D.VCount215(*this);
+        else
+        {
+            const auto start = std::chrono::steady_clock::now();
+            GPU3D.VCount215(*this);
+            NDS.Probe->raster += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now()-start).count();
+        }
     }
     else if (VCount == 262)
     {
@@ -1039,7 +1047,7 @@ void GPU::StartScanline(u32 line) noexcept
             GPU3D.VBlank();
 
             // Need a better way to identify the openGL renderer in particular
-            if (GPU3D.IsRendererAccelerated())
+            if (!OmitDisplay && GPU3D.IsRendererAccelerated())
                 GPU3D.Blit(*this);
         }
     }

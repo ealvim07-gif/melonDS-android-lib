@@ -155,6 +155,39 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
         }
     }
 
+    // Keep GetLine above: threaded software 3D consumes a token per line.
+    // A latched capture must see the real composed layers even on an invisible DS.
+    if (GPU.OmitDisplay && (CurUnit->Num || !CurUnit->CaptureLatch))
+    {
+        if (forceblank) return;
+        const u32 ctrl = CurUnit->DispCnt;
+        if (!(ctrl & (1<<7)))
+        {
+            if (ctrl & 0xE000)
+                CurUnit->CalculateWindowMask(line, WindowMask, OBJWindow[CurUnit->Num]);
+
+            // The affine/extended/large BG routines normally advance these
+            // coordinates while drawing. Text layers have no such side effect.
+            const unsigned mode = ctrl & 7;
+            const bool transform[] = {mode == 2 || (mode >= 4 && mode <= 6),
+                                      mode >= 1 && mode <= 5};
+            for (unsigned i=0; i<2; ++i)
+            {
+                if (!transform[i] || !(ctrl & (0x400u << i))) continue;
+                CurUnit->BGXRefInternal[i] += CurUnit->BGRotB[i];
+                CurUnit->BGYRefInternal[i] += CurUnit->BGRotD[i];
+            }
+            if (CurUnit->BGMosaicY >= CurUnit->BGMosaicYMax)
+            {
+                CurUnit->BGMosaicY = 0;
+                CurUnit->BGMosaicYMax = CurUnit->BGMosaicSize[1];
+            }
+            else ++CurUnit->BGMosaicY;
+        }
+        CurUnit->UpdateMosaicCounters(line);
+        return;
+    }
+
     if (forceblank)
     {
         for (int i = 0; i < 256; i++)

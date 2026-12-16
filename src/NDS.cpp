@@ -16,6 +16,7 @@
     with melonDS. If not, see http://www.gnu.org/licenses/.
 */
 
+#include <chrono>
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -835,6 +836,12 @@ u64 NDS::NextTarget()
     return max;
 }
 
+static inline u64 profileClock()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 void NDS::RunSystem(u64 timestamp)
 {
     SysTimestamp = timestamp;
@@ -852,7 +859,16 @@ void NDS::RunSystem(u64 timestamp)
                 SchedListMask &= ~(1<<i);
 
                 EventFunc func = evt.Funcs[evt.FuncID];
+                const auto t = Probe ? profileClock() : 0;
                 func(evt.That, evt.Param);
+                if (Probe)
+                {
+                    const auto dt = profileClock() - t;
+                    if (i == Event_LCD) Probe->lcd += dt;
+                    else if (i == Event_SPU) Probe->spu += dt;
+                    else if (i == Event_Wifi) Probe->wifi += dt;
+                    else Probe->events += dt;
+                }
             }
         }
 
@@ -979,6 +995,8 @@ u32 NDS::RunFrame()
                 u64 target = NextTarget();
                 ARM9Target = target << ARM9ClockShift;
                 CurCPU = 0;
+                u64 t = Probe ? profileClock() : 0;
+                const bool dma9 = CPUStop & CPUStop_DMA9;
 
                 if (CPUStop & CPUStop_GXStall)
                 {
@@ -1004,8 +1022,15 @@ u32 NDS::RunFrame()
                     ARM9.Execute<cpuMode>();
                 }
 
+                if (Probe) {
+                    const auto end = profileClock();
+                    (dma9 ? Probe->dma : Probe->arm9) += end - t;
+                    t = end;
+                }
                 RunTimers(0);
+                if (Probe) { const auto end = profileClock(); Probe->timers += end - t; t = end; }
                 GPU.GPU3D.Run();
+                if (Probe) Probe->geometry += profileClock() - t;
 
                 target = ARM9Timestamp >> ARM9ClockShift;
                 CurCPU = 1;
@@ -1014,6 +1039,8 @@ u32 NDS::RunFrame()
                 {
                     ARM7Target = target; // might be changed by a reschedule
 
+                    if (Probe) t = profileClock();
+                    const bool dma7 = CPUStop & CPUStop_DMA7;
                     if (CPUStop & CPUStop_DMA7)
                     {
                         DMAs[4].Run();
@@ -1031,7 +1058,13 @@ u32 NDS::RunFrame()
                         ARM7.Execute<cpuMode>();
                     }
 
+                    if (Probe) {
+                        const auto end = profileClock();
+                        (dma7 ? Probe->dma : Probe->arm7) += end - t;
+                        t = end;
+                    }
                     RunTimers(1);
+                    if (Probe) Probe->timers += profileClock() - t;
                 }
 
                 RunSystem(target);
