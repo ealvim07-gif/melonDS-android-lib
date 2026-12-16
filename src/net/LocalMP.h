@@ -74,7 +74,7 @@ private:
     u32 PacketReadOffset[16] {};
     u32 ReplyReadOffset[16] {};
 
-    int LastHostID = -1;
+    int LastHostID[16] {};
     Platform::Semaphore* SemPool[32] {};
 };
 }

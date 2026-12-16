@@ -64,6 +64,7 @@ LocalMP::~LocalMP() noexcept
 void LocalMP::Begin(int inst)
 {
     Mutex_Lock(MPQueueLock);
+    LastHostID[inst] = -1;
     PacketReadOffset[inst] = MPStatus.PacketWriteOffset;
     ReplyReadOffset[inst] = MPStatus.ReplyWriteOffset;
     Semaphore_Reset(SemPool[inst]);
@@ -151,7 +152,7 @@ void LocalMP::FIFOWrite(int inst, int fifo, void* buf, int len) noexcept
 
 int LocalMP::SendPacketGeneric(int inst, u32 type, u8* packet, int len, u64 timestamp) noexcept
 {
-    if (len > kMaxFrameSize)
+    if (len < 0 || len > kMaxFrameSize || (len && !packet))
     {
         Log(LogLevel::Warn, "wifi: attempting to send frame too big (len=%d max=%d)\n", len, kMaxFrameSize);
         return 0;
@@ -161,7 +162,27 @@ int LocalMP::SendPacketGeneric(int inst, u32 type, u8* packet, int len, u64 time
 
     u16 mask = MPStatus.ConnectedBitmask;
 
-    // TODO: check if the FIFO is full!
+    // Reserve one byte to distinguish a full ring from an empty one.
+    // Replies have one reader, normal frames have one cursor per participant.
+    const bool reply = (type & 0xffff) == 2;
+    const u32 size = reply ? kReplyQueueSize : kPacketQueueSize;
+    const u32 write = reply ? MPStatus.ReplyWriteOffset : MPStatus.PacketWriteOffset;
+    const u16 readers = reply ? (mask & (1u << MPStatus.MPHostinst)) : mask;
+    if (!readers)
+    {
+        Mutex_Unlock(MPQueueLock);
+        return 0;
+    }
+    for (int i = 0; i < 16; ++i)
+    {
+        if (!(readers & (1u << i))) continue;
+        const u32 read = reply ? ReplyReadOffset[i] : PacketReadOffset[i];
+        if ((write + size - read) % size + sizeof(MPPacketHeader) + len >= size)
+        {
+            Mutex_Unlock(MPQueueLock);
+            return 0;
+        }
+    }
 
     MPPacketHeader pktheader;
     pktheader.Magic = 0x4946494E;
@@ -190,21 +211,11 @@ int LocalMP::SendPacketGeneric(int inst, u32 type, u8* packet, int len, u64 time
         MPStatus.MPReplyBitmask |= (1 << inst);
     }
 
+    // Publish to exactly the readers checked above before Begin can reset them.
+    for (int i = 0; i < 16; ++i)
+        if (readers & (1u << i))
+            Semaphore_Post(SemPool[(reply ? 16 : 0) + i]);
     Mutex_Unlock(MPQueueLock);
-
-    if (type == 2)
-    {
-        Semaphore_Post(SemPool[16 +  MPStatus.MPHostinst]);
-    }
-    else
-    {
-        for (int i = 0; i < 16; i++)
-        {
-            if (mask & (1<<i))
-                Semaphore_Post(SemPool[i]);
-        }
-    }
-
     return len;
 }
 
@@ -247,7 +258,7 @@ int LocalMP::RecvPacketGeneric(int inst, u8* packet, bool block, u64* timestamp)
             FIFORead(inst, 0, packet, pktheader.Length);
 
             if (pktheader.Type == 1)
-                LastHostID = pktheader.SenderID;
+                LastHostID[inst] = pktheader.SenderID;
         }
 
         if (timestamp) *timestamp = pktheader.Timestamp;
@@ -273,6 +284,7 @@ int LocalMP::SendCmd(int inst, u8* packet, int len, u64 timestamp)
 
 int LocalMP::SendReply(int inst, u8* packet, int len, u64 timestamp, u16 aid)
 {
+    if (len && (aid == 0 || aid > 15 || len > 1024)) return 0;
     return SendPacketGeneric(inst, 2 | (aid<<16), packet, len, timestamp);
 }
 
@@ -283,15 +295,11 @@ int LocalMP::SendAck(int inst, u8* packet, int len, u64 timestamp)
 
 int LocalMP::RecvHostPacket(int inst, u8* packet, u64* timestamp)
 {
-    if (LastHostID != -1)
-    {
-        // check if the host is still connected
-
-        u16 curinstmask = MPStatus.ConnectedBitmask;
-
-        if (!(curinstmask & (1 << LastHostID)))
-            return -1;
-    }
+    Mutex_Lock(MPQueueLock);
+    const int host = LastHostID[inst];
+    const bool disconnected = host != -1 && !(MPStatus.ConnectedBitmask & (1 << host));
+    Mutex_Unlock(MPQueueLock);
+    if (disconnected) return -1;
 
     return RecvPacketGeneric(inst, packet, true, timestamp);
 }
@@ -302,7 +310,9 @@ u16 LocalMP::RecvReplies(int inst, u8* packets, u64 timestamp, u16 aidmask)
     u16 myinstmask = (1 << inst);
     u16 curinstmask;
 
+    Mutex_Lock(MPQueueLock);
     curinstmask = MPStatus.ConnectedBitmask;
+    Mutex_Unlock(MPQueueLock);
 
     // if all clients have left: return early
     if ((myinstmask & curinstmask) == curinstmask)
@@ -319,9 +329,14 @@ u16 LocalMP::RecvReplies(int inst, u8* packets, u64 timestamp, u16 aidmask)
         Mutex_Lock(MPQueueLock);
 
         MPPacketHeader pktheader = {};
+        if (inst != MPStatus.MPHostinst || ReplyReadOffset[inst] == MPStatus.ReplyWriteOffset)
+        {
+            Mutex_Unlock(MPQueueLock);
+            return ret;
+        }
         FIFORead(inst, 1, &pktheader, sizeof(pktheader));
 
-        if (pktheader.Magic != 0x4946494E)
+        if (pktheader.Magic != 0x4946494E || (pktheader.Type & 0xffff) != 2)
         {
             Log(LogLevel::Warn, "REPLY FIFO OVERFLOW\n");
             ReplyReadOffset[inst] = MPStatus.ReplyWriteOffset;
