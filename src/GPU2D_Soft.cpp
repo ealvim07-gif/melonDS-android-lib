@@ -163,8 +163,13 @@ void SoftRenderer::DrawScanline(u32 line, Unit* unit)
         const u32 ctrl = CurUnit->DispCnt;
         if (!(ctrl & (1<<7)))
         {
-            if (ctrl & 0xE000)
-                CurUnit->CalculateWindowMask(line, WindowMask, OBJWindow[CurUnit->Num]);
+            // No pixel consumes the mask here. The last horizontal edge in
+            // CalculateWindowMask determines bit 1, with the end winning ties.
+            auto finishWindow = [](u32& active, const u8* coords) {
+                active = (active & ~2u) | (coords[0] > coords[1] ? 2u : 0u);
+            };
+            if (ctrl & (1<<13)) finishWindow(CurUnit->Win0Active, CurUnit->Win0Coords);
+            if (ctrl & (1<<14)) finishWindow(CurUnit->Win1Active, CurUnit->Win1Coords);
 
             // The affine/extended/large BG routines normally advance these
             // coordinates while drawing. Text layers have no such side effect.
