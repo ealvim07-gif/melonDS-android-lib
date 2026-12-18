@@ -977,6 +977,19 @@ static bool sotranslate_out4(Slirp *s, struct socket *so, struct sockaddr_in *si
             return false;
         }
 
+#ifdef MELONDS_CGEAR_LOCAL
+        /* Translate only the virtual DS gateway. Leave public targets, the
+         * regular DNS and the guest TCP tuple unchanged. */
+        if (so->so_faddr.s_addr == htonl(0x0a400001) &&
+            so->so_faddr.s_addr == s->vhost_addr.s_addr) {
+            if (so->so_type == IPPROTO_UDP && so->so_fport == htons(53))
+                sin->sin_port = htons(15353);
+            if (so->so_type == IPPROTO_TCP && so->so_fport == htons(80))
+                sin->sin_port = htons(18080);
+            if (so->so_type == IPPROTO_TCP && so->so_fport == htons(443))
+                sin->sin_port = htons(18443);
+        }
+#endif
         sin->sin_addr = loopback_addr;
     }
 
@@ -1044,6 +1057,15 @@ void sotranslate_in(struct socket *so, struct sockaddr_storage *addr)
                 sin->sin_addr = slirp->vhost_addr;
             } else if (sin->sin_addr.s_addr == loopback_addr.s_addr ||
                        so->so_faddr.s_addr != slirp->vhost_addr.s_addr) {
+#ifdef MELONDS_CGEAR_LOCAL
+                if (so->so_type == IPPROTO_UDP &&
+                    so->so_faddr.s_addr == htonl(0x0a400001) &&
+                    so->so_faddr.s_addr == slirp->vhost_addr.s_addr &&
+                    so->so_fport == htons(53) &&
+                    sin->sin_addr.s_addr == loopback_addr.s_addr &&
+                    sin->sin_port == htons(15353))
+                    sin->sin_port = htons(53);
+#endif
                 sin->sin_addr = so->so_faddr;
             }
         }
