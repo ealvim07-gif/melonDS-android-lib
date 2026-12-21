@@ -283,7 +283,12 @@ static void bootp_reply(Slirp *slirp,
 
             *q++ = RFC1533_DNS;
             *q++ = 4;
+#ifdef MELONDS_ISLAND_DHCP
+            /* Local-only edition: advertise the mapped gateway, avoiding the host resolver. */
+            memcpy(q, &slirp->vhost_addr, 4);
+#else
             memcpy(q, &slirp->vnameserver_addr, 4);
+#endif
             q += 4;
         }
 
