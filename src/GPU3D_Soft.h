@@ -45,6 +45,8 @@ public:
     void SetupRenderThread(GPU& gpu);
     void EnableRenderThread();
     void StopRenderThread();
+    void SubmitPending();
+    u32 DroppedRasters() const { return Discarded; }
 private:
     friend void GPU3D::DoSavestate(Savestate* file) noexcept;
     // Notes on the interpolator:
@@ -485,7 +487,10 @@ private:
 
     bool Enabled;
 
-    bool FrameIdentical;
+    bool FrameIdentical = false;
+    GPU* Pending = nullptr;
+    bool Synchronous = false;
+    u32 Discarded = 0;
 
     // threading
 

@@ -22,6 +22,7 @@
 #include <string.h>
 #include <inttypes.h>
 #include "NDS.h"
+#include "Turbo27.h"
 #include "ARM.h"
 #include "NDSCart.h"
 #include "GBACart.h"
@@ -816,16 +817,23 @@ u64 NDS::NextTarget()
     u64 minEvent = UINT64_MAX;
 
     u32 mask = SchedListMask;
-    for (int i = 0; i < Event_MAX; i++)
+    while (mask)
     {
-        if (!mask) break;
-        if (mask & 0x1)
-        {
-            if (SchedList[i].Timestamp < minEvent)
-                minEvent = SchedList[i].Timestamp;
-        }
+        const unsigned i = Turbo27::popFirst(mask);
+        if (i >= Event_MAX) break;
+        if (SchedList[i].Timestamp < minEvent)
+            minEvent = SchedList[i].Timestamp;
+    }
 
-        mask >>= 1;
+    if (GPU.TurboRaster && minEvent > SysTimestamp + 135 && !CPUStop &&
+        ARM9.Halted == 1 && ARM7.Halted == 1 && !HaltInterrupted(0) && !HaltInterrupted(1) &&
+        ARM7Timestamp == SysTimestamp && ARM9Timestamp == (SysTimestamp << ARM9ClockShift) &&
+        TimerTimestamp[0] == SysTimestamp && TimerTimestamp[1] == SysTimestamp &&
+        (!GPU.GPU3D.GeometryEnabled || GPU.GPU3D.FlushRequest ||
+         (GPU.GPU3D.CmdPIPE.IsEmpty() && !(GPU.GPU3D.GXStat & (1u<<27)))))
+    {
+        const unsigned timers = TimerCheckMask[0] | (TimerCheckMask[1] << 4);
+        return SysTimestamp + Turbo27::idleSpan(minEvent-SysTimestamp, timers & 255, Timers);
     }
 
     u64 max = SysTimestamp + kMaxIterationCycles;
@@ -847,32 +855,28 @@ void NDS::RunSystem(u64 timestamp)
     SysTimestamp = timestamp;
 
     u32 mask = SchedListMask;
-    for (int i = 0; i < Event_MAX; i++)
+    while (mask)
     {
-        if (!mask) break;
-        if (mask & 0x1)
+        const unsigned i = Turbo27::popFirst(mask);
+        if (i >= Event_MAX) break;
+        SchedEvent& evt = SchedList[i];
+
+        if (evt.Timestamp <= SysTimestamp)
         {
-            SchedEvent& evt = SchedList[i];
+            SchedListMask &= ~(1<<i);
 
-            if (evt.Timestamp <= SysTimestamp)
+            EventFunc func = evt.Funcs[evt.FuncID];
+            const auto t = Probe ? profileClock() : 0;
+            func(evt.That, evt.Param);
+            if (Probe)
             {
-                SchedListMask &= ~(1<<i);
-
-                EventFunc func = evt.Funcs[evt.FuncID];
-                const auto t = Probe ? profileClock() : 0;
-                func(evt.That, evt.Param);
-                if (Probe)
-                {
-                    const auto dt = profileClock() - t;
-                    if (i == Event_LCD) Probe->lcd += dt;
-                    else if (i == Event_SPU) Probe->spu += dt;
-                    else if (i == Event_Wifi) Probe->wifi += dt;
-                    else Probe->events += dt;
-                }
+                const auto dt = profileClock() - t;
+                if (i == Event_LCD) Probe->lcd += dt;
+                else if (i == Event_SPU) Probe->spu += dt;
+                else if (i == Event_Wifi) Probe->wifi += dt;
+                else Probe->events += dt;
             }
         }
-
-        mask >>= 1;
     }
 }
 

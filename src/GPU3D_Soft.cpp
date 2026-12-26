@@ -47,6 +47,8 @@ void SoftRenderer::StopRenderThread()
 
 void SoftRenderer::SetupRenderThread(GPU& gpu)
 {
+    Pending = nullptr;
+    Synchronous = false;
     if (Threaded)
     {
         if (!RenderThreadRunning.load(std::memory_order_relaxed))
@@ -85,6 +87,7 @@ void SoftRenderer::SetupRenderThread(GPU& gpu)
     {
         StopRenderThread();
     }
+    FrameIdentical = false;
 }
 
 void SoftRenderer::EnableRenderThread()
@@ -1739,6 +1742,7 @@ void SoftRenderer::RenderPolygons(const GPU& gpu, bool threaded, Polygon** polyg
 
 void SoftRenderer::VCount144(GPU& gpu)
 {
+    if (Pending || Synchronous) return;
     if (RenderThreadRunning.load(std::memory_order_relaxed) && !gpu.GPU3D.AbortFrame)
         Platform::Semaphore_Wait(Sema_RenderDone);
 }
@@ -1751,7 +1755,28 @@ void SoftRenderer::RenderFrame(GPU& gpu)
     bool textureChanged = gpu.MakeVRAMFlat_TextureCoherent(textureDirty);
     bool texPalChanged = gpu.MakeVRAMFlat_TexPalCoherent(texPalDirty);
 
-    FrameIdentical = !(textureChanged || texPalChanged) && gpu.GPU3D.RenderFrameIdentical;
+    // This submission supplies the NEXT frame. An unconsumed submission
+    // never populated ColorBuffer, so identical-frame reuse must be disabled.
+    if (Pending) ++Discarded;
+    FrameIdentical = !Pending && !(textureChanged || texPalChanged) && gpu.GPU3D.RenderFrameIdentical;
+    Pending = &gpu;
+    Synchronous = false;
+    if (gpu.TurboRaster && !gpu.GPU3D.AbortFrame)
+    {
+        // Keep stencil-dependent passes on the original path.
+        bool shadow = false;
+        for (u32 i=0; i<gpu.GPU3D.RenderNumPolygons; ++i)
+            if (gpu.GPU3D.RenderPolygonRAM[i]->IsShadowMask) { shadow = true; break; }
+        if (!shadow) return;
+    }
+    SubmitPending();
+}
+
+void SoftRenderer::SubmitPending()
+{
+    if (!Pending) return;
+    GPU& gpu = *Pending;
+    Pending = nullptr;
 
     if (RenderThreadRunning.load(std::memory_order_relaxed))
     {
@@ -1806,6 +1831,28 @@ void SoftRenderer::RenderThreadFunc(GPU& gpu)
 
 u32* SoftRenderer::GetLine(int line)
 {
+    if (Pending)
+    {
+        // Unit A latches capture just before GetLine. Even an omitted frame
+        // may require real pixels. Never queue a partial set of line tokens.
+        if (!Pending->OmitDisplay || Pending->GPU2D_A.CaptureLatch)
+        {
+            if (line == 0) SubmitPending();
+            else
+            {
+                GPU& gpu = *Pending;
+                Pending = nullptr;
+                Synchronous = true;
+                if (!FrameIdentical)
+                {
+                    ClearBuffers(gpu);
+                    RenderPolygons(gpu, false, &gpu.GPU3D.RenderPolygonRAM[0], gpu.GPU3D.RenderNumPolygons);
+                }
+            }
+        }
+    }
+    if (Pending || Synchronous)
+        return &ColorBuffer[(line * ScanlineWidth) + FirstPixelOffset];
     if (RenderThreadRunning.load(std::memory_order_relaxed))
     {
         if (line < 192)
