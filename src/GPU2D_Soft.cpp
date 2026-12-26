@@ -17,6 +17,7 @@
 */
 
 #include "GPU2D_Soft.h"
+#include "DisplayWork.h"
 #include "GPU.h"
 #include "GPU3D.h"
 
@@ -1651,6 +1652,9 @@ void SoftRenderer::DrawSprites(u32 line, Unit* unit)
     }
 
     NumSprites[CurUnit->Num] = 0;
+    // Keep VRAM tracking above and the independent mosaic clock in Unit.
+    if (SkipSpritePixels(GPU.OmitDisplay, line, GPU.VCount, CurUnit->Num, CurUnit->CaptureLatch))
+        return;
     memset(OBJLine[CurUnit->Num], 0, 256*4);
     memset(OBJWindow[CurUnit->Num], 0, 256);
     if (!(CurUnit->DispCnt & 0x1000)) return;

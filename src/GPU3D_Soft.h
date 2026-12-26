@@ -19,6 +19,7 @@
 #pragma once
 
 #include "GPU.h"
+#include "DisplayWork.h"
 #include "GPU3D.h"
 #include "Platform.h"
 #include <thread>
@@ -437,6 +438,7 @@ private:
 
     };
 
+    PolygonBands Bands;
     RendererPolygon PolygonList[2048];
     void TextureLookup(const GPU& gpu, u32 texparam, u32 texpal, s16 s, s16 t, u16* color, u8* alpha) const;
     u32 RenderPixel(const GPU& gpu, const Polygon* polygon, u8 vr, u8 vg, u8 vb, s16 s, s16 t) const;
@@ -446,7 +448,7 @@ private:
     void SetupPolygon(RendererPolygon* rp, Polygon* polygon) const;
     void RenderShadowMaskScanline(const GPU3D& gpu3d, RendererPolygon* rp, s32 y);
     void RenderPolygonScanline(const GPU& gpu, RendererPolygon* rp, s32 y);
-    void RenderScanline(const GPU& gpu, s32 y, int npolys);
+    void RenderScanline(const GPU& gpu, s32 y);
     u32 CalculateFogDensity(const GPU3D& gpu3d, u32 pixeladdr) const;
     void ScanlineFinalPass(const GPU3D& gpu3d, s32 y);
     void ClearBuffers(const GPU& gpu);

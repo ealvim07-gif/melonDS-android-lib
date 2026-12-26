@@ -1391,11 +1391,12 @@ void SoftRenderer::RenderPolygonScanline(const GPU& gpu, RendererPolygon* rp, s3
     rp->XR = rp->SlopeR.Step();
 }
 
-void SoftRenderer::RenderScanline(const GPU& gpu, s32 y, int npolys)
+void SoftRenderer::RenderScanline(const GPU& gpu, s32 y)
 {
-    for (int i = 0; i < npolys; i++)
+    const int b = y / PolygonBands::Height;
+    for (int i = 0; i < Bands.counts[b]; i++)
     {
-        RendererPolygon* rp = &PolygonList[i];
+        RendererPolygon* rp = &PolygonList[Bands.ids[b][i]];
         Polygon* polygon = rp->PolyData;
 
         if (y >= polygon->YTop && (y < polygon->YBottom || (y == polygon->YTop && polygon->YBottom == polygon->YTop)))
@@ -1708,18 +1709,20 @@ void SoftRenderer::ClearBuffers(const GPU& gpu)
 
 void SoftRenderer::RenderPolygons(const GPU& gpu, bool threaded, Polygon** polygons, int npolys)
 {
+    Bands.reset();
     int j = 0;
     for (int i = 0; i < npolys; i++)
     {
         if (polygons[i]->Degenerate) continue;
+        Bands.add(j, polygons[i]->YTop, polygons[i]->YBottom);
         SetupPolygon(&PolygonList[j++], polygons[i]);
     }
 
-    RenderScanline(gpu, 0, j);
+    RenderScanline(gpu, 0);
 
     for (s32 y = 1; y < 192; y++)
     {
-        RenderScanline(gpu, y, j);
+        RenderScanline(gpu, y);
         ScanlineFinalPass(gpu.GPU3D, y-1);
 
         if (threaded)
