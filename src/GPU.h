@@ -584,6 +584,7 @@ public:
     // Presentation policy, reset by the frontend at every frame boundary.
     // Never serialized: display capture and all LCD events still run.
     bool OmitDisplay = false;
+    bool GroupRows29 = false; // Frontend request, latched only at submission.
     int FrontBuffer = 0;
     std::unique_ptr<u32[]> Framebuffer[2][2] {};
 

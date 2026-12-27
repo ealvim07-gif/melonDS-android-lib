@@ -1725,8 +1725,8 @@ void SoftRenderer::RenderPolygons(const GPU& gpu, bool threaded, Polygon** polyg
         RenderScanline(gpu, y);
         ScanlineFinalPass(gpu.GPU3D, y-1);
 
-        if (threaded)
-            // Notify the main thread that we're done with a scanline.
+        if (threaded && ReadyRows.signal(y-1))
+            // All rows in this group have completed the final pass.
             Platform::Semaphore_Post(Sema_ScanlineCount);
     }
 
@@ -1751,6 +1751,7 @@ void SoftRenderer::RenderFrame(GPU& gpu)
     bool textureChanged = gpu.MakeVRAMFlat_TextureCoherent(textureDirty);
     bool texPalChanged = gpu.MakeVRAMFlat_TexPalCoherent(texPalDirty);
 
+    if (!gpu.GPU3D.AbortFrame) ReadyRows.begin(gpu.GroupRows29);
     FrameIdentical = !(textureChanged || texPalChanged) && gpu.GPU3D.RenderFrameIdentical;
 
     if (RenderThreadRunning.load(std::memory_order_relaxed))
@@ -1788,7 +1789,7 @@ void SoftRenderer::RenderThreadFunc(GPU& gpu)
         RenderThreadRendering = true;
         if (FrameIdentical)
         { // If no rendering is needed, just say we're done.
-            Platform::Semaphore_Post(Sema_ScanlineCount, 192);
+            Platform::Semaphore_Post(Sema_ScanlineCount, ReadyRows.tokens());
         }
         else
         {
@@ -1808,7 +1809,7 @@ u32* SoftRenderer::GetLine(int line)
 {
     if (RenderThreadRunning.load(std::memory_order_relaxed))
     {
-        if (line < 192)
+        if (ReadyRows.wait(line))
             // We need a scanline, so let's wait for the render thread to finish it.
             // (both threads process scanlines from top-to-bottom,
             // so we don't need to wait for a specific row)

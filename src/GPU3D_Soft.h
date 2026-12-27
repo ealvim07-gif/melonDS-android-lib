@@ -20,6 +20,7 @@
 
 #include "GPU.h"
 #include "DisplayWork.h"
+#include "Fast29.h"
 #include "GPU3D.h"
 #include "Platform.h"
 #include <thread>
@@ -485,7 +486,8 @@ private:
 
     bool Enabled;
 
-    bool FrameIdentical;
+    bool FrameIdentical = false;
+    Fast29::Rows ReadyRows;
 
     // threading
 

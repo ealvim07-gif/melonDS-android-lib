@@ -62,7 +62,14 @@ public:
         if (CodeMemRegions[region][(localAddr & 0x7FFFFFF) / 512].Code & (1 << ((localAddr & 0x1FF) / 16)))
             InvalidateByAddr(localAddr);
     }
-    JitBlockEntry LookUpBlock(u32 num, u64* entries, u32 offset, u32 addr) noexcept;
+    JitBlockEntry LookUpBlock(u32 num, u64* entries, u32 offset, u32 addr) noexcept
+    {
+        // Keep the tag and entry offset in the same load on ARM64.
+        const u64 slot = entries[offset / 2];
+        if ((slot >> 32) == (addr | num))
+            return JITCompiler.AddEntryOffset(static_cast<u32>(slot));
+        return nullptr;
+    }
     bool SetupExecutableRegion(u32 num, u32 blockAddr, u64*& entry, u32& start, u32& size) noexcept;
     u32 LocaliseCodeAddress(u32 num, u32 addr) const noexcept;
 

@@ -22,6 +22,7 @@
 #include <string.h>
 #include <inttypes.h>
 #include "NDS.h"
+#include "Fast29.h"
 #include "ARM.h"
 #include "NDSCart.h"
 #include "GBACart.h"
@@ -1673,7 +1674,7 @@ void NDS::RunTimer(u32 tid, s32 cycles)
 {
     Timer* timer = &Timers[tid];
 
-    timer->Counter += (cycles << timer->CycleShift);
+    timer->Counter += (static_cast<u32>(cycles) << timer->CycleShift);
     while (timer->Counter >> 26)
     {
         timer->Counter -= (1 << 26);
@@ -1691,10 +1692,10 @@ void NDS::RunTimers(u32 cpu)
     else
         cycles = ARM7Timestamp - TimerTimestamp[1];
 
-    if (timermask & 0x1) RunTimer((cpu<<2)+0, cycles);
-    if (timermask & 0x2) RunTimer((cpu<<2)+1, cycles);
-    if (timermask & 0x4) RunTimer((cpu<<2)+2, cycles);
-    if (timermask & 0x8) RunTimer((cpu<<2)+3, cycles);
+    // Preserve timer order and keep the original overflow/cascade logic.
+    Fast29::timers(timermask, cpu<<2, [this, cycles](unsigned id) {
+        RunTimer(id, cycles);
+    });
 
     TimerTimestamp[cpu] += cycles;
 }
